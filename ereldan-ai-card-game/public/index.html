@@ -1,0 +1,165 @@
+<!-- public/index.html -->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>埃尔德兰编年史 - AI卡牌跑团</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        *{margin:0;padding:0;box-sizing:border-box}
+        body{font-family:'Georgia',serif;background:#1a1a2e;color:#e0d5c1;min-height:100vh}
+        .screen{display:none;padding:20px;min-height:100vh}
+        .screen.active{display:block}
+        .menu-container{max-width:600px;margin:80px auto;text-align:center;background:#16213e;padding:40px;border-radius:20px;border:2px solid #e94560}
+        .game-title{font-size:2.5em;color:#e94560;margin-bottom:10px}
+        .btn{padding:12px 24px;margin:8px;border:none;border-radius:8px;cursor:pointer;font-size:1em;transition:.3s;font-family:'Georgia',serif}
+        .btn-primary{background:#e94560;color:#fff}.btn-primary:hover{transform:translateY(-2px);box-shadow:0 4px 15px rgba(233,69,96,.4)}
+        .btn-secondary{background:transparent;color:#e0d5c1;border:1px solid #e0d5c1}
+        .game-layout{display:grid;grid-template-columns:200px 1fr 280px;gap:15px;max-width:1400px;margin:0 auto;height:calc(100vh - 40px)}
+        .panel{background:#16213e;border-radius:12px;padding:15px;overflow-y:auto}
+        .narrative-box{background:#0f3460;border-radius:12px;padding:25px;flex:1;overflow-y:auto;font-size:1.1em;line-height:1.8;border:1px solid #333;margin-bottom:15px}
+        .ai-badge{color:#4ecdc4;font-size:.7em;float:right}
+        .card{background:rgba(0,0,0,.3);padding:10px;margin:5px 0;border-radius:8px;cursor:pointer;border:1px solid #444;transition:.3s}
+        .card:hover{border-color:#e94560;background:rgba(233,69,96,.1)}
+        .card.selected{border-color:#e94560;box-shadow:0 0 10px rgba(233,69,96,.3)}
+        .stat-bar{margin:8px 0}.bar-bg{background:#333;border-radius:6px;height:14px;overflow:hidden}
+        .bar-fill{height:100%;transition:.5s}.hp-bar{background:linear-gradient(90deg,#ff6b6b,#ee5a24)}.nrg-bar{background:linear-gradient(90deg,#4ecdc4,#44bd32)}
+        .chat-box{background:rgba(0,0,0,.3);border-radius:8px;padding:10px;height:200px;overflow-y:auto;margin-top:10px}
+        .chat-msg{margin:4px 0;padding:4px}.chat-msg.system{color:#4ecdc4;font-style:italic}
+        .modal{display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.8);z-index:1000;justify-content:center;align-items:center}
+        .modal.active{display:flex}.modal-content{background:#16213e;border:2px solid #e94560;border-radius:15px;padding:25px;max-width:600px;width:90%;text-align:center}
+        input,select{width:100%;padding:10px;margin:10px 0;background:#333;border:1px solid #555;color:#e0d5c1;border-radius:6px}
+        @media(max-width:900px){.game-layout{grid-template-columns:1fr}}
+    </style>
+</head>
+<body>
+<div id="app">
+    <div id="menu" class="screen active">
+        <div class="menu-container">
+            <h1 class="game-title">⚔️ 埃尔德兰编年史</h1>
+            <p style="margin-bottom:20px">AI驱动卡牌跑团 · 每张卡牌都是给AI的指令</p>
+            <button class="btn btn-primary" onclick="showCreate()">🎭 创建冒险</button>
+            <button class="btn btn-secondary" onclick="showJoin()">🔍 加入冒险</button>
+        </div>
+    </div>
+    <div id="create" class="screen">
+        <div class="menu-container">
+            <h2>创建冒险房间</h2>
+            <input type="text" id="c-name" placeholder="你的名字" maxlength="10">
+            <select id="c-char"><option>炎龙骑士·冈瑟</option><option>霜语者·艾露</option><option>影刃·零</option><option>圣光织者·莉亚</option></select>
+            <button class="btn btn-primary" onclick="createRoom()">创建</button>
+            <button class="btn btn-secondary" onclick="showMenu()">返回</button>
+        </div>
+    </div>
+    <div id="join" class="screen">
+        <div class="menu-container">
+            <h2>加入冒险</h2>
+            <input type="text" id="j-name" placeholder="你的名字" maxlength="10">
+            <select id="j-char"><option>炎龙骑士·冈瑟</option><option>霜语者·艾露</option><option>影刃·零</option><option>圣光织者·莉亚</option></select>
+            <div id="room-list" style="max-height:200px;overflow-y:auto;margin:10px 0"></div>
+            <button class="btn btn-secondary" onclick="showMenu()">返回</button>
+        </div>
+    </div>
+    <div id="game" class="screen">
+        <div class="game-layout">
+            <div class="panel">
+                <h3>👥 队伍</h3><div id="team-list"></div>
+                <hr style="border-color:#333;margin:10px 0">
+                <p>📍 <span id="region">王国平原</span></p>
+                <p>⏰ 第<span id="day">1</span>/30天</p>
+            </div>
+            <div style="display:flex;flex-direction:column">
+                <div class="narrative-box" id="narrative"><p>等待冒险开始...</p></div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
+                    <button class="btn btn-primary" onclick="explore()">🔍 探索</button>
+                    <button class="btn btn-secondary" onclick="advanceTime()">⏰ 推进时间</button>
+                </div>
+            </div>
+            <div class="panel">
+                <h3 id="my-name">角色</h3>
+                <div class="stat-bar"><span>❤️</span><div class="bar-bg"><div class="bar-fill hp-bar" id="hp-bar" style="width:100%"></div></div><span id="hp-text">45/45</span></div>
+                <div class="stat-bar"><span>⚡</span><div class="bar-bg"><div class="bar-fill nrg-bar" id="nrg-bar" style="width:60%"></div></div><span id="nrg-text">3/5</span></div>
+                <p>🪙 <span id="gold">0</span></p>
+                <hr style="border-color:#333;margin:10px 0">
+                <h4>🎴 行动卡 <span style="font-size:.7em;color:#999">(打出即消耗)</span></h4>
+                <div id="my-cards"></div>
+                <button class="btn btn-primary" style="width:100%;margin-top:10px" onclick="playSelectedCards()" id="play-btn" disabled>打出选中的卡牌</button>
+                <div class="chat-box" id="chat"></div>
+                <input type="text" id="chat-input" placeholder="输入消息..." style="width:100%;padding:8px;margin-top:5px;background:#333;border:1px solid #555;color:#e0d5c1;border-radius:6px" onkeypress="if(event.key==='Enter')sendChat()">
+            </div>
+        </div>
+    </div>
+    <div id="ai-modal" class="modal"><div class="modal-content"><h2>🤖 AI解析卡牌效果中...</h2><p id="ai-status">请稍候</p></div></div>
+</div>
+<script>
+let socket,roomId,playerId,playerName,playerHP,playerMaxHP,playerNRG,playerMaxNRG,selectedCards=[];
+function showMenu(){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));document.getElementById('menu').classList.add('active')}
+function showCreate(){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));document.getElementById('create').classList.add('active')}
+function showJoin(){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));document.getElementById('join').classList.add('active');loadRooms()}
+async function loadRooms(){
+    const res=await fetch('/api/rooms');const data=await res.json();
+    const list=document.getElementById('room-list');
+    if(!data.rooms.length){list.innerHTML='<p style="color:#666">暂无可用房间</p>';return}
+    list.innerHTML=data.rooms.map(r=>`<div class="card" onclick="joinRoom('${r.id}')"><strong>${r.name}</strong> (${r.player_count}/${r.max_players})</div>`).join('')
+}
+function createRoom(){
+    const name=document.getElementById('c-name').value.trim();
+    if(!name)return alert('请输入名字');
+    socket=io();
+    socket.emit('create_room',{playerName:name,characterClass:document.getElementById('c-char').value,roomName:name+'的冒险',maxPlayers:4});
+    socket.on('room_created',data=>{roomId=data.roomId;playerId=data.playerId;playerName=name;setupGame(data)});
+    setupListeners()
+}
+function joinRoom(rid){
+    const name=document.getElementById('j-name').value.trim();
+    if(!name)return alert('请输入名字');
+    socket=io();
+    socket.emit('join_room',{roomId:rid,playerName:name,characterClass:document.getElementById('j-char').value});
+    socket.on('room_joined',data=>{roomId=data.roomId;playerId=data.playerId;playerName=name;setupGame(null)});
+    setupListeners()
+}
+function setupGame(data){
+    document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+    document.getElementById('game').classList.add('active');
+    document.getElementById('my-name').textContent=playerName;
+    if(data?.character){playerHP=data.character.hp;playerMaxHP=data.character.hp;playerNRG=data.character.nrg;playerMaxNRG=data.character.nrg}
+    updateStats();renderMyCards(null);
+    socket.emit('chat_message',{roomId,playerName,message:'我准备好了！'})
+}
+function setupListeners(){
+    socket.on('players_update',data=>{document.getElementById('team-list').innerHTML=data.players.map(p=>`<div>${p.name}(${p.character_class})${p.is_host?'👑':''}</div>`).join('')});
+    socket.on('chat',data=>{const c=document.getElementById('chat');c.innerHTML+=`<div class="chat-msg ${data.sender==='系统'?'system':''}"><strong>${data.sender}:</strong> ${data.message}</div>`;c.scrollTop=c.scrollHeight});
+    socket.on('card_resolved',data=>{
+        document.getElementById('ai-modal').classList.remove('active');
+        const n=document.getElementById('narrative');
+        n.innerHTML+=`<div style="margin-bottom:15px"><span class="ai-badge">🤖 AI生成</span><p>${data.result.narrative}</p><p style="color:#e94560;font-size:.9em">📊 ${data.result.narrativeSummary||''}</p></div>`;
+        n.scrollTop=n.scrollHeight;
+        if(data.playerId===playerId&&data.updatedPlayer){playerHP=data.updatedPlayer.hp;playerNRG=data.updatedPlayer.nrg;updateStats();renderMyCards(data.updatedPlayer.actionCards)}
+        if(data.victory){n.innerHTML+=`<p style="color:#4ecdc4">🎉 ${data.playerName}击败了敌人！</p>`}
+        selectedCards=[];updatePlayButton()
+    });
+    socket.on('waiting_ai',()=>{document.getElementById('ai-modal').classList.add('active');document.getElementById('ai-status').textContent='DeepSeek解析卡牌指令...'});
+    socket.on('exploration_result',data=>{const n=document.getElementById('narrative');n.innerHTML+=`<p>${data.narrative||''}</p>`;n.scrollTop=n.scrollHeight});
+    socket.on('time_advanced',data=>{document.getElementById('day').textContent=data.day;document.getElementById('narrative').innerHTML+=`<p style="color:#4ecdc4">⏰ 第${data.day}天</p>`})
+}
+function updateStats(){
+    document.getElementById('hp-text').textContent=`${playerHP}/${playerMaxHP}`;
+    document.getElementById('nrg-text').textContent=`${playerNRG}/${playerMaxNRG}`;
+    document.getElementById('hp-bar').style.width=`${(playerHP/playerMaxHP)*100}%`;
+    document.getElementById('nrg-bar').style.width=`${(playerNRG/playerMaxNRG)*100}%`
+}
+function renderMyCards(cards){
+    const container=document.getElementById('my-cards');
+    container.innerHTML=(cards||['全力一击','洞察破绽','重整态势','环境利用','虚张声势']).map(c=>`<div class="card ${selectedCards.includes(c)?'selected':''}" onclick="toggleCard('${c}')"><strong>${c}</strong>${selectedCards.includes(c)?' ✅':''}</div>`).join('')
+}
+function toggleCard(cardName){const idx=selectedCards.indexOf(cardName);if(idx!==-1)selectedCards.splice(idx,1);else if(selectedCards.length<3)selectedCards.push(cardName);renderMyCards(null);updatePlayButton()}
+function updatePlayButton(){document.getElementById('play-btn').disabled=selectedCards.length===0;document.getElementById('play-btn').textContent=selectedCards.length>0?`⚡ 打出【${selectedCards.join('】【')}】`:'选择卡牌后打出'}
+function playSelectedCards(){if(!selectedCards.length)return;document.getElementById('ai-modal').classList.add('active');document.getElementById('ai-status').textContent=`解析【${selectedCards.join('】【')}】...`;socket.emit('play_cards',{roomId,playerId,cardNames:[...selectedCards]})}
+function explore(){socket.emit('explore',{roomId,playerId})}
+function advanceTime(){socket.emit('advance_time',{roomId})}
+function sendChat(){const i=document.getElementById('chat-input');if(i.value.trim()){socket.emit('chat_message',{roomId,playerName,message:i.value.trim()});i.value=''}}
+showMenu();renderMyCards(null)
+</script>
+</body>
+</html>
